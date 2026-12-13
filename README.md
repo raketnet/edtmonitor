@@ -50,10 +50,12 @@ For DI: bind `EDTMonitor` to `DefaultEDTMonitor`, inject the interface.
 
 ## Testing
 
+Unit tests use JUnit 5 (test scope only; the library itself has no dependencies).
 `ViolationTriggerTest` triggers every violation category and checks that each is detected.
-It needs a display; on a headless machine run it under `xvfb-run`:
+Both need a display for the Swing tests; on a headless machine run them under `xvfb-run`
+(without a display, the layout tests are skipped):
 
 ```sh
-mvn -B test-compile
+xvfb-run -a mvn -B package
 xvfb-run -a java -cp target/classes:target/test-classes com.example.edtmonitor.ViolationTriggerTest
 ```

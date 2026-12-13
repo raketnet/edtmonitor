@@ -96,7 +96,7 @@ public class LayoutScalingMonitor {
         });
     }
 
-    private void scanAllWindowsOnEdt() {
+    void scanAllWindowsOnEdt() {
         for (Window window : Window.getWindows()) {
             if (window.isShowing()) {
                 scanTree(window);

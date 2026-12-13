@@ -275,7 +275,7 @@ public class EDTViolationDetector extends RepaintManager {
      * True if repaint() was called directly by application code (allowed off the EDT), rather than
      * by a Swing setter such as setText() (a real violation).
      */
-    private static boolean isDirectRepaintCall(StackTraceElement[] stack) {
+    static boolean isDirectRepaintCall(StackTraceElement[] stack) {
         boolean repaint = false;
         boolean fromSwing = false;
         for (StackTraceElement frame : stack) {
