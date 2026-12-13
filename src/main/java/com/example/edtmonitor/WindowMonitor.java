@@ -8,6 +8,7 @@ import java.awt.event.WindowEvent;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -21,6 +22,9 @@ public class WindowMonitor implements AWTEventListener {
     private final ViolationAggregator aggregator;
 
     private final Map<Window, Long> openedAt = Collections.synchronizedMap(new WeakHashMap<>());
+
+    /** Windows already reported as open too long; guarded by openedAt's lock. */
+    private final Set<Window> reported = Collections.newSetFromMap(new WeakHashMap<>());
 
     public WindowMonitor(ViolationAggregator aggregator) {
         this.aggregator = aggregator;
@@ -47,7 +51,10 @@ public class WindowMonitor implements AWTEventListener {
                 break;
 
             case WindowEvent.WINDOW_CLOSED:
-                openedAt.remove(window);
+                synchronized (openedAt) {
+                    openedAt.remove(window);
+                    reported.remove(window);
+                }
                 break;
 
             default:
@@ -77,6 +84,7 @@ public class WindowMonitor implements AWTEventListener {
 
                 if (!window.isDisplayable()) {
                     it.remove();
+                    reported.remove(window);
                     continue;
                 }
                 if (!window.isShowing()) {
@@ -84,7 +92,8 @@ public class WindowMonitor implements AWTEventListener {
                 }
 
                 long ageMillis = now - entry.getValue();
-                if (ageMillis > thresholdMillis) {
+                // Reported once per window; it stays open, so later checks add nothing new.
+                if (ageMillis > thresholdMillis && reported.add(window)) {
                     String signature = "Window open unusually long: " + window.getClass().getSimpleName();
                     String detail = "Window '" + window.getName() + "' (" + window.getClass().getName()
                             + ") has been open for " + (ageMillis / 1000) + "s. Modality: " + describeModality(window);
@@ -101,6 +110,7 @@ public class WindowMonitor implements AWTEventListener {
     private void pruneNonDisplayable() {
         synchronized (openedAt) {
             openedAt.keySet().removeIf(window -> !window.isDisplayable());
+            reported.removeIf(window -> !window.isDisplayable());
         }
     }
 

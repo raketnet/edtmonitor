@@ -20,4 +20,9 @@ public interface EDTMonitor {
 
     /** Registers a listener notified synchronously for new violation samples. No-op if not running. */
     void addViolationListener(ViolationListener listener);
+
+    /** On-demand EDT queue report, or null if the queue monitor is not running. */
+    default String edtQueueSnapshot() {
+        return null;
+    }
 }
