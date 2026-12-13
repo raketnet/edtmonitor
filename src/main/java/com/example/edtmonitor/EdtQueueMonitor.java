@@ -27,15 +27,14 @@ import java.util.logging.Logger;
  * waits. Hangs are covered by {@link EDTHangMonitor}.
  *
  * <p>Logs a top-N report when the EDT is busy, {@code invokeLater} backlog builds up or input
- * waits too long. Backlog is approximate for events AWT merges (repaints, mouse moves).
+ * waits too long (thresholds: {@code edtmonitor.queueBusyWarnPercent}, {@code
+ * edtmonitor.queueBacklogWarn}, {@code edtmonitor.queueInputLatencyWarnMs}). Backlog is
+ * approximate for events AWT merges (repaints, mouse moves).
  */
 public class EdtQueueMonitor {
 
     private static final long CHECK_INTERVAL_MS = 1_000;
     private static final long MIN_MEASURE_MS = 5_000;
-    private static final int BUSY_WARN_PERCENT = 70;
-    private static final long BACKLOG_WARN = 500;
-    private static final long INPUT_LATENCY_WARN_MS = 300;
     private static final long INPUT_LATENCY_SLOW_MS = 100;
     private static final long SLOW_EVENT_MS = 50;
     private static final long WINDOW_MS = 10_000;
@@ -58,13 +57,27 @@ public class EdtQueueMonitor {
     private volatile boolean cpuPerEvent;
     private boolean contentionEnabledByUs;
 
+    private final int busyWarnPercent;
+    private final long backlogWarn;
+    private final long inputLatencyWarnMs;
+
     /** Event currently being dispatched; only touched on the EDT. */
     private Dispatch current;
 
     private MonitoringQueue queue;
     private ScheduledExecutorService scheduler;
 
+    /** Thresholds from system properties, with defaults 70%, 500 and 300 ms. */
     public EdtQueueMonitor() {
+        this(Integer.getInteger("edtmonitor.queueBusyWarnPercent", 70),
+                Long.getLong("edtmonitor.queueBacklogWarn", 500L),
+                Long.getLong("edtmonitor.queueInputLatencyWarnMs", 300L));
+    }
+
+    public EdtQueueMonitor(int busyWarnPercent, long backlogWarn, long inputLatencyWarnMs) {
+        this.busyWarnPercent = busyWarnPercent;
+        this.backlogWarn = backlogWarn;
+        this.inputLatencyWarnMs = inputLatencyWarnMs;
         currentWindow = newWindow();
         previousWindow = currentWindow;
     }
@@ -137,9 +150,9 @@ public class EdtQueueMonitor {
         }
         long busyPercent = busyNanos * 100 / windowNanos;
         long maxInputLatency = w.inputLatencyMax.get();
-        if (busyPercent >= BUSY_WARN_PERCENT
-                || invokeLaterBacklog >= BACKLOG_WARN
-                || maxInputLatency >= INPUT_LATENCY_WARN_MS) {
+        if (busyPercent >= busyWarnPercent
+                || invokeLaterBacklog >= backlogWarn
+                || maxInputLatency >= inputLatencyWarnMs) {
             maybeReport("EDT busy " + busyPercent + "% for the last " + ns2ms(windowNanos) / 1000
                     + " s, invokeLater backlog ~" + invokeLaterBacklog
                     + ", max input latency " + maxInputLatency + " ms");

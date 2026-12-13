@@ -1,5 +1,6 @@
 package com.example.edtmonitor;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -33,6 +34,19 @@ class DefaultEDTMonitorTest {
         second.stop();
         System.clearProperty("edtmonitor.enabled");
         System.clearProperty("edtmonitor.queueMonitor");
+        System.clearProperty("edtmonitor.hangCheckIntervalMs");
+        System.clearProperty("edtmonitor.hangCheckIntervalSec");
+    }
+
+    @Test
+    void hangCheckIntervalPrefersMillisAndFallsBackToSeconds() {
+        assertEquals(500L, DefaultEDTMonitor.hangCheckIntervalMillis());
+
+        System.setProperty("edtmonitor.hangCheckIntervalSec", "2");
+        assertEquals(2000L, DefaultEDTMonitor.hangCheckIntervalMillis());
+
+        System.setProperty("edtmonitor.hangCheckIntervalMs", "250");
+        assertEquals(250L, DefaultEDTMonitor.hangCheckIntervalMillis());
     }
 
     @Test

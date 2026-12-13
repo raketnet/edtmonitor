@@ -44,9 +44,9 @@ public class EDTHangMonitor {
         this.thresholdMillis = thresholdMillis;
     }
 
-    public void start(long intervalSeconds) {
+    public void start(long intervalMillis) {
         SwingUtilities.invokeLater(() -> edtThread.set(Thread.currentThread()));
-        scheduler.scheduleAtFixedRate(this::check, intervalSeconds, intervalSeconds, TimeUnit.SECONDS);
+        scheduler.scheduleAtFixedRate(this::check, intervalMillis, intervalMillis, TimeUnit.MILLISECONDS);
     }
 
     public void shutdown() {

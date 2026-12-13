@@ -60,7 +60,7 @@ public class DefaultEDTMonitor implements EDTMonitor {
 
     private void doStart() {
         long hangThresholdMs = Long.getLong("edtmonitor.hangThresholdMs", 500L);
-        long hangCheckIntervalSec = Long.getLong("edtmonitor.hangCheckIntervalSec", 2L);
+        long hangCheckIntervalMs = hangCheckIntervalMillis();
         long checkIntervalSec = Long.getLong("edtmonitor.checkIntervalSec", 60L);
         long deadlockCheckIntervalSec = Long.getLong("edtmonitor.deadlockCheckIntervalSec", 5L);
         long stuckWindowThresholdSec = Long.getLong("edtmonitor.stuckWindowThresholdSec", 1800L);
@@ -86,7 +86,7 @@ public class DefaultEDTMonitor implements EDTMonitor {
         }
 
         hangMonitor = new EDTHangMonitor(aggregator, hangThresholdMs);
-        hangMonitor.start(hangCheckIntervalSec);
+        hangMonitor.start(hangCheckIntervalMs);
 
         deadlockMonitor = new DeadlockMonitor(aggregator);
         deadlockMonitor.start(deadlockCheckIntervalSec);
@@ -115,7 +115,7 @@ public class DefaultEDTMonitor implements EDTMonitor {
                 checkIntervalSec, checkIntervalSec, TimeUnit.SECONDS);
 
         LOG.info("EDT-monitor ENABLED (hangThreshold=" + hangThresholdMs + "ms, "
-                + "hangCheckInterval=" + hangCheckIntervalSec + "s, "
+                + "hangCheckInterval=" + hangCheckIntervalMs + "ms, "
                 + "deadlockCheckInterval=" + deadlockCheckIntervalSec + "s, "
                 + "threadCheckInterval=" + threadCheckIntervalSec + "s, "
                 + "layoutCheckInterval=" + layoutCheckIntervalSec + "s, "
@@ -136,6 +136,16 @@ public class DefaultEDTMonitor implements EDTMonitor {
     @Override
     public boolean isRunning() {
         return running;
+    }
+
+    /** edtmonitor.hangCheckIntervalMs (default 500); falls back to the older ...Sec property. */
+    static long hangCheckIntervalMillis() {
+        Long millis = Long.getLong("edtmonitor.hangCheckIntervalMs");
+        if (millis != null) {
+            return millis;
+        }
+        Long seconds = Long.getLong("edtmonitor.hangCheckIntervalSec");
+        return seconds != null ? seconds * 1000L : 500L;
     }
 
     /** On-demand EDT queue report, or null if the queue monitor is not running. */

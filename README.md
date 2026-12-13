@@ -37,7 +37,7 @@ For DI: bind `EDTMonitor` to `DefaultEDTMonitor`, inject the interface.
 |---|---|---|
 | `edtmonitor.enabled` | `false` | Master switch. |
 | `edtmonitor.hangThresholdMs` | `500` | EDT latency that counts as a hang. |
-| `edtmonitor.hangCheckIntervalSec` | `2` | EDT ping interval. |
+| `edtmonitor.hangCheckIntervalMs` | `500` | EDT ping interval. The older `edtmonitor.hangCheckIntervalSec` is still read if this is not set. |
 | `edtmonitor.checkIntervalSec` | `60` | Window / PLAF check interval. |
 | `edtmonitor.deadlockCheckIntervalSec` | `5` | Deadlock check interval. |
 | `edtmonitor.threadCheckIntervalSec` | `5` | Thread census interval. |
@@ -45,6 +45,9 @@ For DI: bind `EDTMonitor` to `DefaultEDTMonitor`, inject the interface.
 | `edtmonitor.layoutCheckIntervalSec` | `60` | Component-tree scan interval. |
 | `edtmonitor.repaintStormThresholdPerSecond` | `100` | Repaints/second on one component that counts as a storm. |
 | `edtmonitor.queueMonitor` | `true` | Enables `EdtQueueMonitor` (pushes its own `EventQueue`). |
+| `edtmonitor.queueBusyWarnPercent` | `70` | Report when the EDT has been busy this share of the time. |
+| `edtmonitor.queueBacklogWarn` | `500` | Report when this many `invokeLater` events are waiting. |
+| `edtmonitor.queueInputLatencyWarnMs` | `300` | Report when a click or key press waited this long. |
 | `edtmonitor.expectedLookAndFeel` | startup L&F | Expected Look & Feel class name. |
 | `edtmonitor.expectedFonts` | — | Comma-separated fonts expected to be installed. |
 

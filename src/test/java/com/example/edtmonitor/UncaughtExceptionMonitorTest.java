@@ -62,8 +62,10 @@ class UncaughtExceptionMonitorTest {
     @Test
     void threadNamesWithNumbersShareOneSignature() {
         monitor.install();
-        monitor.uncaughtException(new Thread("pool-3-thread-1"), new IllegalStateException());
-        monitor.uncaughtException(new Thread("pool-3-thread-17"), new IllegalStateException());
+        // Same throw site, so only the thread name differs between the two.
+        for (String name : new String[] {"pool-3-thread-1", "pool-3-thread-17"}) {
+            monitor.uncaughtException(new Thread(name), new IllegalStateException());
+        }
 
         assertEquals(1, aggregator.getUniqueSignatureCount());
     }
