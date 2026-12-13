@@ -101,6 +101,15 @@ class DefaultEDTMonitorTest {
     }
 
     @Test
+    void queueSnapshotIsAvailableThroughTheInterface() {
+        EDTMonitor monitor = first;
+        assertNull(monitor.edtQueueSnapshot());
+
+        monitor.start();
+        assertNotNull(monitor.edtQueueSnapshot());
+    }
+
+    @Test
     void queueMonitorCanBeDisabled() {
         System.setProperty("edtmonitor.queueMonitor", "false");
         first.start();

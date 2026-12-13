@@ -3,6 +3,8 @@ package com.example.edtmonitor;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
 import java.lang.management.ThreadMXBean;
+import java.util.Collection;
+import java.util.TreeSet;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -35,13 +37,13 @@ public class DeadlockMonitor {
         ThreadInfo[] infos = threadBean.getThreadInfo(deadlockedIds, true, true);
         StringBuilder detail = new StringBuilder();
         detail.append("DEADLOCK detected between ").append(deadlockedIds.length).append(" threads:\n");
-        String signatureThreads = "";
+        TreeSet<String> threadNames = new TreeSet<>();
 
         for (ThreadInfo info : infos) {
             if (info == null) {
                 continue;
             }
-            signatureThreads += info.getThreadName() + ";";
+            threadNames.add(info.getThreadName());
             detail.append("  Thread '").append(info.getThreadName())
                     .append("' is ").append(info.getThreadState())
                     .append(", waiting on: ").append(info.getLockName())
@@ -51,7 +53,12 @@ public class DeadlockMonitor {
             }
         }
 
-        aggregator.record("DEADLOCK between [" + signatureThreads + "]", () -> detail.toString());
+        aggregator.record(signature(threadNames), () -> detail.toString());
+    }
+
+    /** Sorted, so the same deadlock gets the same signature whatever order the JVM reports. */
+    static String signature(Collection<String> threadNames) {
+        return "DEADLOCK between [" + String.join(";", new TreeSet<>(threadNames)) + "]";
     }
 
     public void shutdown() {

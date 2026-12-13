@@ -148,7 +148,7 @@ public class DefaultEDTMonitor implements EDTMonitor {
         return seconds != null ? seconds * 1000L : 500L;
     }
 
-    /** On-demand EDT queue report, or null if the queue monitor is not running. */
+    @Override
     public String edtQueueSnapshot() {
         EdtQueueMonitor m = edtQueueMonitor;
         return m == null ? null : m.snapshot();
