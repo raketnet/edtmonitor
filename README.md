@@ -18,16 +18,18 @@ For DI: bind `EDTMonitor` to `DefaultEDTMonitor`, inject the interface.
 
 - **`EDTMonitor`** — interface: `start()`, `stop()`, `isRunning()`, `addViolationListener(...)`.
 - **`DefaultEDTMonitor`** — implementation; wires up and owns all monitors below.
-- **`ViolationAggregator`** — logs violations live, deduplicated by signature.
+- **`ViolationAggregator`** — logs violations live, deduplicated by signature; rate-limits new signatures once the cap is reached.
 - **`ViolationListener`** — callback for new violation samples.
-- **`EDTHangMonitor`** — detects EDT latency/hangs; captures the EDT's live stack trace while blocked.
+- **`UncaughtExceptionMonitor`** — logs uncaught exceptions with stack traces; chains to any previously installed handler.
+- **`EDTHangMonitor`** — detects EDT latency/hangs; reports each hang once with the EDT stack, lock owner, CPU and GC time.
+- **`EdtQueueMonitor`** — shows what fills the EDT queue, CPU vs. waiting time per category, and input latency.
 - **`DeadlockMonitor`** — detects deadlocked threads via `ThreadMXBean`.
 - **`ThreadMonitor`** — tracks BLOCKED/WAITING thread counts and a rising-thread-count leak signal.
 - **`WindowMonitor`** — tracks window open/close and windows left open unusually long.
-- **`LayoutScalingMonitor`** — logs DPI/scaling at startup; detects zero-size or clipped components.
+- **`LayoutScalingMonitor`** — logs DPI/scaling at startup; detects zero-size or clipped components (reported once each, `Box.Filler` ignored).
 - **`FontMonitor`** — logs font metrics at startup; warns on missing expected fonts.
 - **`PLAFMonitor`** — detects Look & Feel drift from the expected baseline.
-- **`EDTViolationDetector`** — `RepaintManager` hook; detects off-EDT Swing calls and repaint storms.
+- **`EDTViolationDetector`** — `RepaintManager` hook; detects off-EDT Swing calls, repaint storms, and slow paint/layout cycles.
 
 ## Configuration
 
@@ -42,5 +44,16 @@ For DI: bind `EDTMonitor` to `DefaultEDTMonitor`, inject the interface.
 | `edtmonitor.stuckWindowThresholdSec` | `1800` | How long a window may stay open before being flagged. |
 | `edtmonitor.layoutCheckIntervalSec` | `60` | Component-tree scan interval. |
 | `edtmonitor.repaintStormThresholdPerSecond` | `100` | Repaints/second on one component that counts as a storm. |
+| `edtmonitor.queueMonitor` | `true` | Enables `EdtQueueMonitor` (pushes its own `EventQueue`). |
 | `edtmonitor.expectedLookAndFeel` | startup L&F | Expected Look & Feel class name. |
 | `edtmonitor.expectedFonts` | — | Comma-separated fonts expected to be installed. |
+
+## Testing
+
+`ViolationTriggerTest` triggers every violation category and checks that each is detected.
+It needs a display; on a headless machine run it under `xvfb-run`:
+
+```sh
+mvn -B test-compile
+xvfb-run -a java -cp target/classes:target/test-classes com.example.edtmonitor.ViolationTriggerTest
+```
