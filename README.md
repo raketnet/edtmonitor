@@ -30,6 +30,8 @@ For DI: bind `EDTMonitor` to `DefaultEDTMonitor`, inject the interface.
 - **`FontMonitor`** — logs font metrics at startup; warns on missing expected fonts.
 - **`PLAFMonitor`** — detects Look & Feel drift from the expected baseline.
 - **`EDTViolationDetector`** — `RepaintManager` hook; detects off-EDT Swing calls, repaint storms, and slow paint/layout cycles.
+- **`EdtMonitorMXBean`** — EDT lag, load and violation counts over JMX.
+- **`EdtJfrEvents`** — Java Flight Recorder events for violations, hangs, paint/layout cycles and EDT load.
 
 ## Configuration
 
@@ -48,8 +50,36 @@ For DI: bind `EDTMonitor` to `DefaultEDTMonitor`, inject the interface.
 | `edtmonitor.queueBusyWarnPercent` | `70` | Report when the EDT has been busy this share of the time. |
 | `edtmonitor.queueBacklogWarn` | `500` | Report when this many `invokeLater` events are waiting. |
 | `edtmonitor.queueInputLatencyWarnMs` | `300` | Report when a click or key press waited this long. |
+| `edtmonitor.jmx` | `true` | Registers the JMX bean `com.example.edtmonitor:type=EDTMonitor`. |
 | `edtmonitor.expectedLookAndFeel` | startup L&F | Expected Look & Feel class name. |
 | `edtmonitor.expectedFonts` | — | Comma-separated fonts expected to be installed. |
+
+## JMX
+
+While running, the monitor registers `com.example.edtmonitor:type=EDTMonitor` with these
+attributes: `EdtLagMillis`, `HangCount`, `EdtBusyPercent`, `InvokeLaterBacklog`,
+`MaxInputLatencyMillis`, `ViolationCount`, `UniqueViolationSignatures`, `SignatureCapReached`;
+and the operation `queueSnapshot()`. Queue-based values are `-1` when the queue monitor is off.
+View them in JConsole or JDK Mission Control, or scrape them with any JMX-based metrics agent.
+
+## Java Flight Recorder
+
+The monitor emits JFR events under the "EDT Monitor" category. They cost next to nothing
+unless a recording is running:
+
+| Event | What |
+|---|---|
+| `edtmonitor.Violation` | Every recorded violation (hang, slow paint, off-EDT call, deadlock ...). |
+| `edtmonitor.Hang` | An EDT ping over the hang threshold, with its duration and GC pause time. |
+| `edtmonitor.PaintCycle` | Paint and layout cycles over 20 ms, with the top requesting component. |
+| `edtmonitor.Load` | EDT busy %, `invokeLater` backlog and input latency, every second. |
+
+Record with `-XX:StartFlightRecording=filename=app.jfr` and open the file in JDK Mission
+Control, where the events line up with GC, CPU and allocation on one timeline.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
 
 ## Testing
 

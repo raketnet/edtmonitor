@@ -81,11 +81,14 @@ public class EDTViolationDetector extends RepaintManager {
     @Override
     public void validateInvalidComponents() {
         Map<JComponent, CycleStats> invalid = drainInvalid();
+        EdtJfrEvents.PaintCycle jfr = new EdtJfrEvents.PaintCycle();
+        jfr.begin();
         long start = System.nanoTime();
         try {
             super.validateInvalidComponents();
         } finally {
             long ms = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            commitJfr(jfr, "Layout", invalid);
             if (ms >= SLOW_LAYOUT_MS) {
                 reportSlowCycle("SLOW-LAYOUT (>" + SLOW_LAYOUT_MS + "ms)", "Layout", ms, invalid);
             }
@@ -95,11 +98,14 @@ public class EDTViolationDetector extends RepaintManager {
     @Override
     public void paintDirtyRegions() {
         Map<JComponent, CycleStats> dirty = drainDirty();
+        EdtJfrEvents.PaintCycle jfr = new EdtJfrEvents.PaintCycle();
+        jfr.begin();
         long start = System.nanoTime();
         try {
             super.paintDirtyRegions();
         } finally {
             long ms = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            commitJfr(jfr, "Paint", dirty);
             if (ms >= SLOW_PAINT_MS) {
                 reportSlowCycle("SLOW-PAINT (>" + SLOW_PAINT_MS + "ms)", "Paint", ms, dirty);
             }
@@ -163,6 +169,27 @@ public class EDTViolationDetector extends RepaintManager {
             invalidThisCycle = new IdentityHashMap<>();
             return m;
         }
+    }
+
+    private static void commitJfr(EdtJfrEvents.PaintCycle jfr, String kind,
+            Map<JComponent, CycleStats> requests) {
+        jfr.end();
+        if (!jfr.shouldCommit()) {
+            return; // no recording, or shorter than the event's threshold
+        }
+        jfr.kind = kind;
+        jfr.componentCount = requests.size();
+        JComponent top = null;
+        long topWeight = -1;
+        for (Map.Entry<JComponent, CycleStats> e : requests.entrySet()) {
+            long w = weight(e.getValue());
+            if (w > topWeight) {
+                topWeight = w;
+                top = e.getKey();
+            }
+        }
+        jfr.topComponent = top == null ? "" : top.getClass().getName();
+        jfr.commit();
     }
 
     /** Runs on the EDT, right after the slow cycle. */

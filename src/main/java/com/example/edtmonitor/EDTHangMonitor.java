@@ -9,6 +9,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.LongAdder;
 import javax.swing.SwingUtilities;
 
 /**
@@ -38,6 +39,8 @@ public class EDTHangMonitor {
 
     private final AtomicReference<Thread> edtThread = new AtomicReference<>();
     private final AtomicReference<Ping> inFlight = new AtomicReference<>();
+    private final LongAdder hangCount = new LongAdder();
+    private volatile long lastLatencyMillis;
 
     public EDTHangMonitor(ViolationAggregator aggregator, long thresholdMillis) {
         this.aggregator = aggregator;
@@ -74,11 +77,19 @@ public class EDTHangMonitor {
         edtThread.set(Thread.currentThread()); // follow EDT restarts
         inFlight.compareAndSet(ping, null);
 
+        ping.jfr.end();
         long latency = ping.elapsedMillis();
+        lastLatencyMillis = latency;
         if (latency <= thresholdMillis) {
             return;
         }
+        hangCount.increment();
         long gcMillis = totalGcPauseMillis() - ping.gcMillisAtSend;
+        if (ping.jfr.isEnabled()) {
+            ping.jfr.location = ping.reported ? ping.signature : "";
+            ping.jfr.gcPauseMillis = gcMillis;
+            ping.jfr.commit();
+        }
 
         if (ping.reported) {
             String signature = ping.signature + " ENDED";
@@ -193,7 +204,19 @@ public class EDTHangMonitor {
         }
     }
 
+    /** Current EDT lag: the in-flight ping's wait so far, or the last measured latency. */
+    public long getLagMillis() {
+        Ping ping = inFlight.get();
+        return ping != null ? Math.max(lastLatencyMillis, ping.elapsedMillis()) : lastLatencyMillis;
+    }
+
+    /** Pings that took longer than the threshold. */
+    public long getHangCount() {
+        return hangCount.sum();
+    }
+
     private static final class Ping {
+        final EdtJfrEvents.Hang jfr = new EdtJfrEvents.Hang();
         final long sentNanos;
         final long gcMillisAtSend;
         final long cpuNanosAtSend;
@@ -204,6 +227,7 @@ public class EDTHangMonitor {
             this.sentNanos = sentNanos;
             this.gcMillisAtSend = gcMillisAtSend;
             this.cpuNanosAtSend = cpuNanosAtSend;
+            jfr.begin();
         }
 
         long elapsedMillis() {
