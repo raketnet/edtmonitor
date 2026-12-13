@@ -11,11 +11,8 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Logs every violation live, as it happens - deduplicated by code-location
- * signature so a bug hit thousands of times doesn't cost thousands of
- * expensive detail builds. Every occurrence gets a log line immediately;
- * only the first few occurrences of a given signature pay for the full
- * detail (e.g. a stack trace) - later ones log a cheap one-liner instead.
+ * Deduplicates violations by signature. Full detail for the first few of each; past the
+ * signature cap, new ones are logged (rate-limited) but not tracked.
  */
 public class ViolationAggregator {
 
@@ -23,29 +20,33 @@ public class ViolationAggregator {
 
     private static final int MAX_DETAIL_SAMPLES_PER_SIGNATURE = 3;
     private static final int MAX_UNIQUE_SIGNATURES = 500;
+    private static final int UNTRACKED_LOG_EVERY = 100;
 
     private final Map<String, AtomicLong> countsBySignature = new ConcurrentHashMap<>();
     private final AtomicBoolean overflowLogged = new AtomicBoolean(false);
+    private final AtomicLong untrackedCount = new AtomicLong();
     private final List<ViolationListener> listeners = new CopyOnWriteArrayList<>();
 
     public void addListener(ViolationListener listener) {
         listeners.add(listener);
     }
 
-    /**
-     * Logs immediately, every time this is called. detailSupplier is only
-     * invoked for the first MAX_DETAIL_SAMPLES_PER_SIGNATURE occurrences of
-     * a signature - after that, only a signature + occurrence-count line is
-     * logged, without paying for the detail again.
-     */
+    /** Records a violation at WARNING level. */
     public void record(String signature, Supplier<String> detailSupplier) {
+        record(signature, detailSupplier, false);
+    }
+
+    /** Records a violation; {@code severe} logs at SEVERE instead of WARNING. */
+    public void record(String signature, Supplier<String> detailSupplier, boolean severe) {
+        Level level = severe ? Level.SEVERE : Level.WARNING;
         AtomicLong counter = countsBySignature.get(signature);
         if (counter == null) {
             if (countsBySignature.size() >= MAX_UNIQUE_SIGNATURES) {
                 if (overflowLogged.compareAndSet(false, true)) {
                     LOG.log(Level.SEVERE, "[EDT-MONITOR] OVERFLOW: over " + MAX_UNIQUE_SIGNATURES
-                            + " unique signatures recorded - no longer adding new ones.");
+                            + " unique signatures recorded - new ones are logged but no longer tracked.");
                 }
+                logUntracked(signature, level);
                 return;
             }
             counter = countsBySignature.computeIfAbsent(signature, k -> new AtomicLong());
@@ -55,10 +56,19 @@ public class ViolationAggregator {
 
         if (n <= MAX_DETAIL_SAMPLES_PER_SIGNATURE) {
             String detail = detailSupplier.get();
-            LOG.log(Level.WARNING, "[EDT-MONITOR] " + signature + " (#" + n + ")\n" + detail);
+            LOG.log(level, "[EDT-MONITOR] " + signature + " (#" + n + ")\n" + detail);
             notifyListeners(signature, detail, n);
         } else {
-            LOG.log(Level.WARNING, "[EDT-MONITOR] " + signature + " (#" + n + ")");
+            LOG.log(level, "[EDT-MONITOR] " + signature + " (#" + n + ")");
+        }
+    }
+
+    /** Past the cap: logs the 1st and every {@value #UNTRACKED_LOG_EVERY}th occurrence. */
+    private void logUntracked(String signature, Level level) {
+        long n = untrackedCount.incrementAndGet();
+        if (n == 1 || n % UNTRACKED_LOG_EVERY == 0) {
+            LOG.log(level, "[EDT-MONITOR] " + signature
+                    + " (untracked, signature cap reached; " + n + " untracked so far)");
         }
     }
 

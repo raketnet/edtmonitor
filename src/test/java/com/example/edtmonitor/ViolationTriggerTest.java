@@ -40,8 +40,9 @@ public class ViolationTriggerTest {
 
         Map<String, Check> checks = new LinkedHashMap<>();
         checks.put("EDT violation", new Check("JLabel", true));
-        checks.put("EDT hang (final)", new Check("EDT-HANG (latency", false));
-        checks.put("EDT hang (live, in progress)", new Check("EDT-HANG-IN-PROGRESS", false));
+        checks.put("EDT hang (live, in progress)", new Check("EDT-HANG ", false));
+        checks.put("EDT hang (ended)", new Check(" ENDED", false));
+        checks.put("Uncaught exception", new Check("UNCAUGHT-EXCEPTION", false));
         checks.put("Deadlock", new Check("DEADLOCK", false));
         checks.put("Thread leak", new Check("THREAD-LEAK", false));
         checks.put("Repaint storm", new Check("REPAINT-STORM", false));
@@ -49,10 +50,12 @@ public class ViolationTriggerTest {
         checks.put("Layout: clipping", new Check("Layout: component clips outside parent", true));
         checks.put("PLAF mismatch", new Check("PLAF-MISMATCH", false));
         checks.put("Window open unusually long", new Check("open unusually long", true));
+        checks.put("Slow paint", new Check("SLOW-PAINT", true));
 
         System.out.println("Triggering all violation categories...");
 
         triggerEdtHang();
+        triggerUncaughtException();
         triggerDeadlock();
         triggerThreadLeak();
         triggerRepaintStorm();
@@ -62,6 +65,7 @@ public class ViolationTriggerTest {
             triggerLayoutZeroSize();
             triggerLayoutClipping();
             triggerStuckWindow();
+            triggerSlowPaint();
         }
 
         System.out.println("All triggers fired. Waiting up to " + (MAX_WAIT_MILLIS / 1000) + "s...");
@@ -122,6 +126,26 @@ public class ViolationTriggerTest {
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
+        });
+    }
+
+    private static void triggerUncaughtException() {
+        new Thread(() -> {
+            throw new IllegalStateException("ViolationTriggerTest uncaught exception");
+        }, "violation-test-uncaught").start();
+    }
+
+    private static void triggerSlowPaint() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JFrame frame = new JFrame("ViolationTriggerTest - slow paint");
+            frame.add(new JComponent() {
+                @Override
+                protected void paintComponent(java.awt.Graphics g) {
+                    sleepQuietly(120);
+                }
+            });
+            frame.setSize(200, 100);
+            frame.setVisible(true);
         });
     }
 

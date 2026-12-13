@@ -1,21 +1,18 @@
 package com.example.edtmonitor;
 
 import javax.swing.RepaintManager;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Default {@link EDTMonitor} implementation. Covers 7 areas: EDT hangs,
- * thread/deadlock monitoring, window tracking, layout/DPI checks, font
- * checks, PLAF drift, and repaint-storm detection.
- *
- * Properties: hangThresholdMs (500), hangCheckIntervalSec (2),
- * checkIntervalSec (60), deadlockCheckIntervalSec (5),
- * stuckWindowThresholdSec (1800), threadCheckIntervalSec (5),
- * layoutCheckIntervalSec (60), repaintStormThresholdPerSecond (100),
- * expectedLookAndFeel, expectedFonts.
+ * Default {@link EDTMonitor} implementation: EDT hangs and queue load,
+ * uncaught exceptions, thread/deadlock monitoring, window tracking,
+ * layout/DPI checks, font checks, PLAF drift, and repaint/paint/layout
+ * monitoring. See README for the properties.
  *
  * The only shared static state is a guard against two instances both
  * trying to take over the JVM's single `RepaintManager` - that is a
@@ -33,6 +30,10 @@ public class DefaultEDTMonitor implements EDTMonitor {
     private WindowMonitor windowMonitor;
     private PLAFMonitor plafMonitor;
     private LayoutScalingMonitor layoutScalingMonitor;
+    private UncaughtExceptionMonitor uncaughtExceptionMonitor;
+    private EdtQueueMonitor edtQueueMonitor;
+    private ScheduledExecutorService windowWatchdog;
+    private RepaintManager previousRepaintManager;
     private volatile boolean running = false;
 
     @Override
@@ -51,7 +52,7 @@ public class DefaultEDTMonitor implements EDTMonitor {
             doStart();
             running = true;
         } catch (RuntimeException | LinkageError e) {
-            GLOBAL_HOOKS_TAKEN.set(false);
+            release();
             LOG.log(Level.SEVERE, "[EDT-MONITOR] start() failed - "
                     + "monitoring is NOT enabled, but the application continues normally.", e);
         }
@@ -59,20 +60,33 @@ public class DefaultEDTMonitor implements EDTMonitor {
 
     private void doStart() {
         long hangThresholdMs = Long.getLong("edtmonitor.hangThresholdMs", 500L);
-        long hangCheckIntervalSec = Long.getLong("edtmonitor.hangCheckIntervalSec", 2L);
+        long hangCheckIntervalMs = hangCheckIntervalMillis();
         long checkIntervalSec = Long.getLong("edtmonitor.checkIntervalSec", 60L);
         long deadlockCheckIntervalSec = Long.getLong("edtmonitor.deadlockCheckIntervalSec", 5L);
         long stuckWindowThresholdSec = Long.getLong("edtmonitor.stuckWindowThresholdSec", 1800L);
         long threadCheckIntervalSec = Long.getLong("edtmonitor.threadCheckIntervalSec", 5L);
         long layoutCheckIntervalSec = Long.getLong("edtmonitor.layoutCheckIntervalSec", 60L);
+        int repaintStormThreshold = Integer.getInteger("edtmonitor.repaintStormThresholdPerSecond", 100);
+        boolean queueMonitorEnabled = Boolean.parseBoolean(
+                System.getProperty("edtmonitor.queueMonitor", "true"));
 
         aggregator = new ViolationAggregator();
 
-        RepaintManager previousRepaintManager = RepaintManager.currentManager(null);
-        RepaintManager.setCurrentManager(new EDTViolationDetector(aggregator, previousRepaintManager));
+        uncaughtExceptionMonitor = new UncaughtExceptionMonitor(aggregator);
+        uncaughtExceptionMonitor.install();
+
+        // Only the current RepaintManager is drained by Swing, so the previous one is
+        // replaced (not chained to) and restored in stop().
+        previousRepaintManager = RepaintManager.currentManager(null);
+        RepaintManager.setCurrentManager(new EDTViolationDetector(aggregator, repaintStormThreshold));
+
+        if (queueMonitorEnabled) {
+            edtQueueMonitor = new EdtQueueMonitor();
+            edtQueueMonitor.install();
+        }
 
         hangMonitor = new EDTHangMonitor(aggregator, hangThresholdMs);
-        hangMonitor.start(hangCheckIntervalSec);
+        hangMonitor.start(hangCheckIntervalMs);
 
         deadlockMonitor = new DeadlockMonitor(aggregator);
         deadlockMonitor.start(deadlockCheckIntervalSec);
@@ -92,19 +106,21 @@ public class DefaultEDTMonitor implements EDTMonitor {
         plafMonitor = new PLAFMonitor(aggregator);
         plafMonitor.start(checkIntervalSec);
 
-        java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+        windowWatchdog = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "edt-monitor-window-watchdog");
             t.setDaemon(true);
             return t;
-        }).scheduleAtFixedRate(() -> windowMonitor.checkForStuckWindows(stuckWindowThresholdSec * 1000L),
+        });
+        windowWatchdog.scheduleAtFixedRate(() -> windowMonitor.checkForStuckWindows(stuckWindowThresholdSec * 1000L),
                 checkIntervalSec, checkIntervalSec, TimeUnit.SECONDS);
 
         LOG.info("EDT-monitor ENABLED (hangThreshold=" + hangThresholdMs + "ms, "
-                + "hangCheckInterval=" + hangCheckIntervalSec + "s, "
+                + "hangCheckInterval=" + hangCheckIntervalMs + "ms, "
                 + "deadlockCheckInterval=" + deadlockCheckIntervalSec + "s, "
                 + "threadCheckInterval=" + threadCheckIntervalSec + "s, "
                 + "layoutCheckInterval=" + layoutCheckIntervalSec + "s, "
-                + "checkInterval=" + checkIntervalSec + "s). "
+                + "checkInterval=" + checkIntervalSec + "s, "
+                + "queueMonitor=" + queueMonitorEnabled + "). "
                 + "Remember: must NOT be enabled in production.");
 
         Runtime.getRuntime().addShutdownHook(new Thread(this::stop, "edt-monitor-shutdown"));
@@ -122,8 +138,31 @@ public class DefaultEDTMonitor implements EDTMonitor {
         return running;
     }
 
+    /** edtmonitor.hangCheckIntervalMs (default 500); falls back to the older ...Sec property. */
+    static long hangCheckIntervalMillis() {
+        Long millis = Long.getLong("edtmonitor.hangCheckIntervalMs");
+        if (millis != null) {
+            return millis;
+        }
+        Long seconds = Long.getLong("edtmonitor.hangCheckIntervalSec");
+        return seconds != null ? seconds * 1000L : 500L;
+    }
+
+    /** On-demand EDT queue report, or null if the queue monitor is not running. */
+    public String edtQueueSnapshot() {
+        EdtQueueMonitor m = edtQueueMonitor;
+        return m == null ? null : m.snapshot();
+    }
+
     @Override
-    public void stop() {
+    public synchronized void stop() {
+        if (running) {
+            release();
+        }
+    }
+
+    /** Undoes whatever start() set up; also used when start() fails part-way. */
+    private void release() {
         if (hangMonitor != null) {
             hangMonitor.shutdown();
         }
@@ -138,6 +177,22 @@ public class DefaultEDTMonitor implements EDTMonitor {
         }
         if (plafMonitor != null) {
             plafMonitor.shutdown();
+        }
+        if (layoutScalingMonitor != null) {
+            layoutScalingMonitor.shutdown();
+        }
+        if (windowWatchdog != null) {
+            windowWatchdog.shutdownNow();
+        }
+        if (edtQueueMonitor != null) {
+            edtQueueMonitor.uninstall();
+            edtQueueMonitor = null;
+        }
+        if (RepaintManager.currentManager(null) instanceof EDTViolationDetector) {
+            RepaintManager.setCurrentManager(previousRepaintManager);
+        }
+        if (uncaughtExceptionMonitor != null) {
+            uncaughtExceptionMonitor.uninstall();
         }
         running = false;
         GLOBAL_HOOKS_TAKEN.set(false);
