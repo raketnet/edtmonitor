@@ -32,6 +32,7 @@ public class DefaultEDTMonitor implements EDTMonitor {
     private LayoutScalingMonitor layoutScalingMonitor;
     private UncaughtExceptionMonitor uncaughtExceptionMonitor;
     private EdtQueueMonitor edtQueueMonitor;
+    private EdtMonitorJmx jmx;
     private ScheduledExecutorService windowWatchdog;
     private RepaintManager previousRepaintManager;
     private volatile boolean running = false;
@@ -87,6 +88,12 @@ public class DefaultEDTMonitor implements EDTMonitor {
 
         hangMonitor = new EDTHangMonitor(aggregator, hangThresholdMs);
         hangMonitor.start(hangCheckIntervalMs);
+
+        boolean jmxEnabled = Boolean.parseBoolean(System.getProperty("edtmonitor.jmx", "true"));
+        if (jmxEnabled) {
+            jmx = new EdtMonitorJmx(aggregator, hangMonitor, edtQueueMonitor);
+            jmx.register();
+        }
 
         deadlockMonitor = new DeadlockMonitor(aggregator);
         deadlockMonitor.start(deadlockCheckIntervalSec);
@@ -163,6 +170,10 @@ public class DefaultEDTMonitor implements EDTMonitor {
 
     /** Undoes whatever start() set up; also used when start() fails part-way. */
     private void release() {
+        if (jmx != null) {
+            jmx.unregister();
+            jmx = null;
+        }
         if (hangMonitor != null) {
             hangMonitor.shutdown();
         }

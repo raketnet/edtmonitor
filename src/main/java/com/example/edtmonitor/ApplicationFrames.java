@@ -16,7 +16,8 @@ final class ApplicationFrames {
      */
     static final Set<String> MONITOR_CLASSES = Set.of(
             "ApplicationFrames", "DeadlockMonitor", "DefaultEDTMonitor", "EDTHangMonitor",
-            "EDTMonitor", "EDTViolationDetector", "EdtQueueMonitor", "FontMonitor",
+            "EDTMonitor", "EDTViolationDetector", "EdtJfrEvents", "EdtMonitorJmx", "EdtMonitorMXBean",
+            "EdtQueueMonitor", "FontMonitor",
             "LayoutScalingMonitor", "PLAFMonitor", "ThreadMonitor", "UncaughtExceptionMonitor",
             "ViolationAggregator", "ViolationListener", "WindowMonitor");
 

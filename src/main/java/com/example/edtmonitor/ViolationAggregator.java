@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -25,6 +26,7 @@ public class ViolationAggregator {
     private final Map<String, AtomicLong> countsBySignature = new ConcurrentHashMap<>();
     private final AtomicBoolean overflowLogged = new AtomicBoolean(false);
     private final AtomicLong untrackedCount = new AtomicLong();
+    private final LongAdder totalCount = new LongAdder();
     private final List<ViolationListener> listeners = new CopyOnWriteArrayList<>();
 
     public void addListener(ViolationListener listener) {
@@ -39,6 +41,7 @@ public class ViolationAggregator {
     /** Records a violation; {@code severe} logs at SEVERE instead of WARNING. */
     public void record(String signature, Supplier<String> detailSupplier, boolean severe) {
         Level level = severe ? Level.SEVERE : Level.WARNING;
+        totalCount.increment();
         AtomicLong counter = countsBySignature.get(signature);
         if (counter == null) {
             if (countsBySignature.size() >= MAX_UNIQUE_SIGNATURES) {
@@ -47,12 +50,14 @@ public class ViolationAggregator {
                             + " unique signatures recorded - new ones are logged but no longer tracked.");
                 }
                 logUntracked(signature, level);
+                commitJfr(signature, -1, severe);
                 return;
             }
             counter = countsBySignature.computeIfAbsent(signature, k -> new AtomicLong());
         }
 
         long n = counter.incrementAndGet();
+        commitJfr(signature, n, severe);
 
         if (n <= MAX_DETAIL_SAMPLES_PER_SIGNATURE) {
             String detail = detailSupplier.get();
@@ -70,6 +75,21 @@ public class ViolationAggregator {
             LOG.log(level, "[EDT-MONITOR] " + signature
                     + " (untracked, signature cap reached; " + n + " untracked so far)");
         }
+    }
+
+    private static void commitJfr(String signature, long occurrence, boolean severe) {
+        EdtJfrEvents.Violation event = new EdtJfrEvents.Violation();
+        if (event.isEnabled()) {
+            event.signature = signature;
+            event.occurrence = occurrence;
+            event.severe = severe;
+            event.commit();
+        }
+    }
+
+    /** All recorded occurrences, including those past the signature cap. */
+    public long getTotalCount() {
+        return totalCount.sum();
     }
 
     public int getUniqueSignatureCount() {

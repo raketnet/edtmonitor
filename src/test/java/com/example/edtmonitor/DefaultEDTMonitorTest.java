@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.management.ManagementFactory;
+import javax.management.MBeanServer;
+import javax.management.ObjectName;
 import javax.swing.RepaintManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +37,7 @@ class DefaultEDTMonitorTest {
         second.stop();
         System.clearProperty("edtmonitor.enabled");
         System.clearProperty("edtmonitor.queueMonitor");
+        System.clearProperty("edtmonitor.jmx");
         System.clearProperty("edtmonitor.hangCheckIntervalMs");
         System.clearProperty("edtmonitor.hangCheckIntervalSec");
     }
@@ -107,6 +111,41 @@ class DefaultEDTMonitorTest {
 
         monitor.start();
         assertNotNull(monitor.edtQueueSnapshot());
+    }
+
+    @Test
+    void registersJmxBeanWhileRunning() throws Exception {
+        MBeanServer server = ManagementFactory.getPlatformMBeanServer();
+        ObjectName name = new ObjectName(EdtMonitorMXBean.OBJECT_NAME);
+
+        first.start();
+        assertTrue(server.isRegistered(name));
+        assertTrue((Long) server.getAttribute(name, "EdtLagMillis") >= 0);
+        assertTrue((Long) server.getAttribute(name, "EdtBusyPercent") >= 0);
+        assertEquals(Boolean.FALSE, server.getAttribute(name, "SignatureCapReached"));
+        assertNotNull(server.invoke(name, "queueSnapshot", null, null));
+
+        first.stop();
+        assertFalse(server.isRegistered(name));
+    }
+
+    @Test
+    void jmxReportsMinusOneWithoutQueueMonitor() throws Exception {
+        System.setProperty("edtmonitor.queueMonitor", "false");
+        first.start();
+
+        ObjectName name = new ObjectName(EdtMonitorMXBean.OBJECT_NAME);
+        assertEquals(-1L, ManagementFactory.getPlatformMBeanServer().getAttribute(name, "EdtBusyPercent"));
+    }
+
+    @Test
+    void jmxCanBeDisabled() throws Exception {
+        System.setProperty("edtmonitor.jmx", "false");
+        first.start();
+
+        assertTrue(first.isRunning());
+        assertFalse(ManagementFactory.getPlatformMBeanServer()
+                .isRegistered(new ObjectName(EdtMonitorMXBean.OBJECT_NAME)));
     }
 
     @Test

@@ -133,12 +133,15 @@ public class EdtQueueMonitor {
 
     // ---------------------------------------------------------------- load check
 
-    private void checkLoad() {
+    /** Load in the current statistics window. */
+    public record Load(long windowMillis, long busyPercent, long invokeLaterBacklog,
+            long maxInputLatencyMillis) {
+    }
+
+    /** Load in the current statistics window (up to {@value #WINDOW_MS} ms of data). */
+    public Load currentLoad() {
         StatsWindow w = currentWindow;
-        long windowNanos = System.nanoTime() - w.startNanos;
-        if (windowNanos < ms2ns(MIN_MEASURE_MS)) {
-            return;
-        }
+        long windowNanos = Math.max(1, System.nanoTime() - w.startNanos);
         long busyNanos = 0;
         long invokeLaterBacklog = 0;
         for (Map.Entry<String, CategoryStats> e : w.stats.entrySet()) {
@@ -148,14 +151,29 @@ public class EdtQueueMonitor {
                 invokeLaterBacklog += Math.max(0, s.posted.sum() - s.dispatched.sum());
             }
         }
-        long busyPercent = busyNanos * 100 / windowNanos;
-        long maxInputLatency = w.inputLatencyMax.get();
-        if (busyPercent >= busyWarnPercent
-                || invokeLaterBacklog >= backlogWarn
-                || maxInputLatency >= inputLatencyWarnMs) {
-            maybeReport("EDT busy " + busyPercent + "% for the last " + ns2ms(windowNanos) / 1000
-                    + " s, invokeLater backlog ~" + invokeLaterBacklog
-                    + ", max input latency " + maxInputLatency + " ms");
+        return new Load(ns2ms(windowNanos), busyNanos * 100 / windowNanos, invokeLaterBacklog,
+                w.inputLatencyMax.get());
+    }
+
+    private void checkLoad() {
+        Load load = currentLoad();
+        if (load.windowMillis() < MIN_MEASURE_MS) {
+            return;
+        }
+        EdtJfrEvents.Load jfr = new EdtJfrEvents.Load();
+        if (jfr.isEnabled()) {
+            jfr.busy = load.busyPercent() / 100.0;
+            jfr.invokeLaterBacklog = load.invokeLaterBacklog();
+            jfr.maxInputLatencyMillis = load.maxInputLatencyMillis();
+            jfr.commit();
+        }
+        if (load.busyPercent() >= busyWarnPercent
+                || load.invokeLaterBacklog() >= backlogWarn
+                || load.maxInputLatencyMillis() >= inputLatencyWarnMs) {
+            maybeReport("EDT busy " + load.busyPercent() + "% for the last "
+                    + load.windowMillis() / 1000 + " s, invokeLater backlog ~"
+                    + load.invokeLaterBacklog() + ", max input latency "
+                    + load.maxInputLatencyMillis() + " ms");
         }
     }
 
