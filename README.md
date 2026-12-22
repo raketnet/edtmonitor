@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/edt-monitor-icon.svg" alt="EDT Monitor logo" width="128" height="128">
+</p>
+
 # EDT Monitor
 
 Dependency-free Java 21 library for monitoring a Swing application's EDT,
