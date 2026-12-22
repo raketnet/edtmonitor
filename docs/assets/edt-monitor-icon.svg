@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="EDT Monitor diagnostics">
+<rect width="256" height="256" rx="45" fill="#062951"/>
+<g fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+<rect x="39" y="49" width="178" height="112" rx="13"/>
+<path d="M58 108h25l9-16 13 34 15-57 15 55 15-30 9 14h39"/>
+<path d="M114 164l-9 24h-27m60-24 9 24h14M78 188h83"/>
+</g>
+<g transform="translate(191 180)">
+<circle r="39" fill="#062951"/>
+<path d="M-8-35H8L11-25 18-21 28-24 37-9 29-2 29 6 36 13 27 27 17 24 10 28 7 38H-8L-11 28-19 24-29 27-38 13-30 6-30-2-37-9-28-24-18-21-11-25Z" fill="#fff"/>
+<circle r="17" fill="#062951"/>
+</g></svg>
